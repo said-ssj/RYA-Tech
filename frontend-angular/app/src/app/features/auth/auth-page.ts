@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
@@ -19,6 +19,7 @@ export class AuthPage implements OnInit {
   private readonly location = inject(Location);
   private readonly auth = inject(AuthService);
   private readonly postLogin = inject(PostLoginSync);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   protected mode: AuthMode = 'login';
   protected name = '';
@@ -44,7 +45,7 @@ export class AuthPage implements OnInit {
         this.resetReady=!!session && this.auth.recoveryPending();
         if (!this.resetReady) this.message = 'El enlace de recuperación no es válido o ya expiró. Solicita uno nuevo.';
       }).catch(()=>{this.message='No se pudo verificar el enlace. Inténtalo nuevamente o solicita otro.';})
-        .finally(()=>{this.busy=false;});
+        .finally(()=>{this.busy=false;this.cdr.markForCheck();});
     }
   }
 
@@ -80,6 +81,9 @@ export class AuthPage implements OnInit {
       this.message = this.friendlyError(error?.message);
     } finally {
       this.busy = false;
+      // Supabase promises do not notify Angular's zoneless change detection.
+      // Render the outcome even when no session signal changes or navigation occurs.
+      this.cdr.markForCheck();
     }
   }
 

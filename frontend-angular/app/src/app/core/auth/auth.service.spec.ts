@@ -39,6 +39,12 @@ describe('Current auth session and route regression',()=>{
     const auth=makeAuth();await auth.initialize();expect(await auth.signUp('Test','','test@example.invalid','test-password')).toBe(true);
     expect(await auth.initialize()).toBe(session);
   });
+  it('rejects Supabase duplicate-account responses even when signup returns HTTP success',async()=>{
+    sdk.signUp.mockResolvedValue({data:{user:{id:'obfuscated-user',identities:[]},session:null},error:null});
+    const auth=makeAuth();await auth.initialize();
+    await expect(auth.signUp('Test','','existing@example.invalid','test-password')).rejects.toThrow('already registered');
+    expect(auth.isAuthenticated()).toBe(false);
+  });
   it('does not invent a session for registration requiring email confirmation',async()=>{
     sdk.signUp.mockResolvedValue({data:{session:null},error:null});const auth=makeAuth();await auth.initialize();
     expect(await auth.signUp('Test','','test@example.invalid','test-password')).toBe(false);expect(await auth.initialize()).toBeNull();

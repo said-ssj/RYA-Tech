@@ -9,6 +9,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { AccountService } from '../../core/auth/account.service';
 import { CartService } from '../../core/cart/cart.service';
 import { NotificationService } from '../../core/notifications/notification.service';
+import { PostLoginSync } from '../../core/auth/post-login-sync.service';
 
 describe('Auth form redirection without backend dependency',()=>{
   let page:any, auth:any, account:any,cart:any,notifications:any,router:Router;
@@ -78,5 +79,48 @@ describe('Auth form redirection without backend dependency',()=>{
   it('regresa al historial sin reabrir la ruta protegida que pidió iniciar sesión',()=>{
     query['returnUrl']='/compras';const back=vi.spyOn(TestBed.inject(Location),'back').mockImplementation(()=>{});
     vi.spyOn(window.history,'length','get').mockReturnValue(2);page.goBack();expect(back).toHaveBeenCalled();expect(router.navigateByUrl).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('Auth responses update the visible form without another click',()=>{
+  let fixture:any,auth:any,mode:string;
+  beforeEach(()=>{
+    mode='register';
+    auth={initialize:vi.fn(async()=>null),recoveryPending:signal(false),signUp:vi.fn(),signIn:vi.fn(),requestPasswordReset:vi.fn(),updatePassword:vi.fn()};
+    TestBed.configureTestingModule({imports:[AuthPage],providers:[provideRouter([]),
+      {provide:ActivatedRoute,useValue:{snapshot:{get data(){return {mode};},queryParamMap:convertToParamMap({})}}},
+      {provide:AuthService,useValue:auth},{provide:PostLoginSync,useValue:{start:vi.fn()}},
+    ]});
+  });
+  afterEach(()=>TestBed.resetTestingModule());
+  async function render(){
+    fixture=TestBed.createComponent(AuthPage);Object.assign(fixture.componentInstance,{email:'new@example.invalid',name:'Test User',password:'test-password',confirmPassword:'test-password'});
+    fixture.detectChanges();await fixture.whenStable();
+  }
+  function submit(){fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));}
+  it('releases the registration button and displays email confirmation after an asynchronous response',async()=>{
+    let resolve!:(value:boolean)=>void;const response=new Promise<boolean>(r=>{resolve=r;});auth.signUp.mockReturnValue(response);
+    await render();submit();await fixture.whenStable();expect(fixture.nativeElement.querySelector('#login-submit').textContent).toContain('Procesando');
+    resolve(false);await response;await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('#login-submit').disabled).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Revisa tu correo');
+    expect(fixture.nativeElement.textContent).not.toContain('Procesando');
+  });
+  it('displays a duplicate-account error without waiting for another user interaction',async()=>{
+    let reject!:(error:Error)=>void;const response=new Promise<boolean>((_,r)=>{reject=r;});auth.signUp.mockReturnValue(response);
+    await render();submit();await fixture.whenStable();reject(new Error('User already registered'));await response.catch(()=>undefined);await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Este correo ya está registrado.');
+    expect(fixture.nativeElement.querySelector('#login-submit').disabled).toBe(false);
+  });
+  it('displays password recovery feedback and enables resubmission after the request completes',async()=>{
+    mode='recover';let resolve!:()=>void;const response=new Promise<void>(r=>{resolve=r;});auth.requestPasswordReset.mockReturnValue(response);
+    await render();submit();await fixture.whenStable();resolve();await response;await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('recibirás un enlace');expect(fixture.nativeElement.querySelector('#login-submit').disabled).toBe(false);
+  });
+  it('unlocks the reset form after asynchronously validating a recovery session',async()=>{
+    mode='reset';auth.recoveryPending.set(true);let resolve!:(session:any)=>void;const response=new Promise(r=>{resolve=r;});auth.initialize.mockReturnValue(response);
+    await render();expect(fixture.nativeElement.querySelector('#password').disabled).toBe(true);resolve({user:{id:'test'}});await response;await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('#password').disabled).toBe(false);expect(fixture.nativeElement.querySelector('#login-submit').disabled).toBe(false);
   });
 });
